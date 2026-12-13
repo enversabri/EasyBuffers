@@ -1,0 +1,18 @@
+[package]
+name = "easy_buffers"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "easy_buffers"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["python"]
+python = ["dep:pyo3", "dep:numpy"]
+
+[dependencies]
+memmap2 = "0.9"
+libc = "0.2"
+pyo3 = { version = "0.30", optional = true }
+numpy = { version = "0.30", optional = true }
