@@ -124,14 +124,14 @@ impl SeqlockBuffer {
             let hdr_ptr = mmap.as_ptr() as *const SeqlockHeader;
             let (w, h, c) = unsafe { (*hdr_ptr).common.shape() };
 
-            if let Some((ew, eh, ec)) = shape {
-                if (w, h, c) != (ew as usize, eh as usize, ec as usize) {
-                    return Err(BufferError::InvalidArgument(format!(
-                        "Shape uyuşmazlığı. Beklenen: {:?}, SHM: {:?}",
-                        (ew, eh, ec),
-                        (w, h, c)
-                    )));
-                }
+            if let Some((ew, eh, ec)) = shape
+                && (w, h, c) != (ew as usize, eh as usize, ec as usize)
+            {
+                return Err(BufferError::InvalidArgument(format!(
+                    "Shape uyuşmazlığı. Beklenen: {:?}, SHM: {:?}",
+                    (ew, eh, ec),
+                    (w, h, c)
+                )));
             }
 
             let data_bytes = unsafe { (*hdr_ptr).common.data_bytes() } as u64;
