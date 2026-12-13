@@ -1,6 +1,6 @@
 use memmap2::MmapMut;
 use std::fs::OpenOptions;
-use std::sync::atomic::{fence, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering, fence};
 use std::time::{Duration, Instant};
 
 use crate::dtype::DType;
@@ -67,16 +67,20 @@ impl SeqlockBuffer {
         let header_size = size_of::<SeqlockHeader>() as u64;
 
         if create {
-            let (w, h, c) = shape
-                .ok_or_else(|| BufferError::InvalidArgument("Yaratılırken shape zorunludur!".to_string()))?;
-            let dtype = dtype
-                .ok_or_else(|| BufferError::InvalidArgument("Yaratılırken dtype zorunludur!".to_string()))?;
+            let (w, h, c) = shape.ok_or_else(|| {
+                BufferError::InvalidArgument("Yaratılırken shape zorunludur!".to_string())
+            })?;
+            let dtype = dtype.ok_or_else(|| {
+                BufferError::InvalidArgument("Yaratılırken dtype zorunludur!".to_string())
+            })?;
 
             let bytes_u64 = (w as u64)
                 .checked_mul(h as u64)
                 .and_then(|x| x.checked_mul(c as u64))
                 .and_then(|x| x.checked_mul(dtype.item_size() as u64))
-                .ok_or_else(|| BufferError::InvalidArgument("Shape çarpımı taşmaya neden oldu!".to_string()))?;
+                .ok_or_else(|| {
+                    BufferError::InvalidArgument("Shape çarpımı taşmaya neden oldu!".to_string())
+                })?;
 
             file.set_len(header_size + bytes_u64)
                 .map_err(|e| BufferError::Io(format!("SHM boyutu ayarlanamadı: {}", e)))?;

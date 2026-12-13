@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicU64, Ordering};
 use super::dtype::DType;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[repr(C, align(64))]
 pub struct CommonHeader {
@@ -22,7 +22,11 @@ impl CommonHeader {
         self.set_timestamp(Self::get_monotonic_time());
     }
     pub fn shape(&self) -> (usize, usize, usize) {
-        (self.width as usize, self.height as usize, self.channels as usize)
+        (
+            self.width as usize,
+            self.height as usize,
+            self.channels as usize,
+        )
     }
     pub fn item_size(&self) -> usize {
         DType::try_from(self.dtype)
@@ -47,11 +51,13 @@ impl CommonHeader {
         self.frame_id.fetch_add(1, Ordering::AcqRel) + 1
     }
     fn get_monotonic_time() -> f64 {
-        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         unsafe {
             libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
         }
         (ts.tv_sec as f64) + (ts.tv_nsec as f64 / 1_000_000_000.0)
     }
 }
-

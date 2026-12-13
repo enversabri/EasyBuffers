@@ -1,7 +1,7 @@
 use memmap2::MmapMut;
 use std::fs::OpenOptions;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dtype::DType;
@@ -132,16 +132,20 @@ impl SpmcBuffer {
                 ));
             }
 
-            let (w, h, c) = shape
-                .ok_or_else(|| BufferError::InvalidArgument("Yaratılırken shape zorunludur!".to_string()))?;
-            let dtype = dtype
-                .ok_or_else(|| BufferError::InvalidArgument("Yaratılırken dtype zorunludur!".to_string()))?;
+            let (w, h, c) = shape.ok_or_else(|| {
+                BufferError::InvalidArgument("Yaratılırken shape zorunludur!".to_string())
+            })?;
+            let dtype = dtype.ok_or_else(|| {
+                BufferError::InvalidArgument("Yaratılırken dtype zorunludur!".to_string())
+            })?;
 
             let data_bytes = (w as usize)
                 .checked_mul(h as usize)
                 .and_then(|x| x.checked_mul(c as usize))
                 .and_then(|x| x.checked_mul(dtype.item_size()))
-                .ok_or_else(|| BufferError::InvalidArgument("Shape çarpımı taşmaya neden oldu!".to_string()))?;
+                .ok_or_else(|| {
+                    BufferError::InvalidArgument("Shape çarpımı taşmaya neden oldu!".to_string())
+                })?;
 
             let raw_slot_size = size_of::<SlotHeader>() + data_bytes;
             let slot_stride = (raw_slot_size + 63) & !63;
@@ -168,8 +172,7 @@ impl SpmcBuffer {
                 (*global_hdr).common.dtype = dtype as u16;
 
                 for i in 0..slot_count {
-                    let (hdr, _) =
-                        Self::slot_ptr_from_base(mmap.as_ptr() as usize, slot_stride, i);
+                    let (hdr, _) = Self::slot_ptr_from_base(mmap.as_ptr() as usize, slot_stride, i);
                     (*hdr).state.store(0, Ordering::Release);
                     (*hdr).generation = 0;
                     (*hdr).timestamp = 0.0;
@@ -288,8 +291,11 @@ impl SpmcBuffer {
         };
 
         let (slot_hdr, dest_ptr) = self.get_slot_ptr(slot_idx);
-        let next_frame =
-            unsafe { (*global_hdr).global_frame_id.fetch_add(1, Ordering::Relaxed) } + 1;
+        let next_frame = unsafe {
+            (*global_hdr)
+                .global_frame_id
+                .fetch_add(1, Ordering::Relaxed)
+        } + 1;
         let next_gen = (valid_current_tagged >> 8) + 1;
 
         unsafe {
@@ -307,9 +313,7 @@ impl SpmcBuffer {
             (*global_hdr)
                 .newest_tagged
                 .store(new_tagged, Ordering::Release);
-            (*slot_hdr)
-                .state
-                .fetch_and(!WRITER_BIT, Ordering::Release);
+            (*slot_hdr).state.fetch_and(!WRITER_BIT, Ordering::Release);
         }
 
         Ok(true)

@@ -13,16 +13,24 @@ pub struct PySpmcViewGuard {
 #[pymethods]
 impl PySpmcViewGuard {
     #[getter]
-    fn data_bytes(&self) -> usize { self.inner.data_bytes }
+    fn data_bytes(&self) -> usize {
+        self.inner.data_bytes
+    }
 
     #[getter]
-    fn generation(&self) -> u64 { self.inner.generation }
+    fn generation(&self) -> u64 {
+        self.inner.generation
+    }
 
     #[getter]
-    fn timestamp(&self) -> f64 { self.inner.timestamp }
+    fn timestamp(&self) -> f64 {
+        self.inner.timestamp
+    }
 
     #[getter]
-    fn frame_id(&self) -> u64 { self.inner.frame_id }
+    fn frame_id(&self) -> u64 {
+        self.inner.frame_id
+    }
 
     unsafe fn __getbuffer__(
         slf: &Bound<'_, Self>,
@@ -97,7 +105,9 @@ impl PySpmcBuffer {
     #[pyo3(signature = (array))]
     fn write(&mut self, py: Python<'_>, array: &Bound<'_, PyUntypedArray>) -> PyResult<bool> {
         if !array.is_c_contiguous() {
-            return Err(PyValueError::new_err("NumPy dizisi C-contiguous olmak zorundadır!"));
+            return Err(PyValueError::new_err(
+                "NumPy dizisi C-contiguous olmak zorundadır!",
+            ));
         }
 
         let nbytes = array.len() * array.dtype().itemsize();
@@ -115,10 +125,14 @@ impl PySpmcBuffer {
     }
 
     #[getter]
-    fn name(&self) -> &str { self.inner.name() }
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
 
     #[getter]
-    fn bytes(&self) -> usize { self.inner.data_bytes() }
+    fn bytes(&self) -> usize {
+        self.inner.data_bytes()
+    }
 
     fn unlink(&self) -> PyResult<()> {
         Ok(self.inner.unlink()?)

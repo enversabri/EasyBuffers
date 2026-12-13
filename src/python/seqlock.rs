@@ -53,7 +53,9 @@ impl PySeqlockBuffer {
         timeout_ms: f64,
     ) -> PyResult<bool> {
         if !out_array.is_c_contiguous() {
-            return Err(PyValueError::new_err("Çıktı C-contiguous olmak zorundadır!"));
+            return Err(PyValueError::new_err(
+                "Çıktı C-contiguous olmak zorundadır!",
+            ));
         }
 
         let nbytes = out_array.len() * out_array.dtype().itemsize();
@@ -67,7 +69,9 @@ impl PySeqlockBuffer {
     }
 
     #[getter]
-    fn name(&self) -> &str { self.inner.name() }
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
 
     #[getter]
     fn shape(&self) -> PyResult<(u32, u32, u16)> {

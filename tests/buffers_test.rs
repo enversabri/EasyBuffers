@@ -1,8 +1,8 @@
-use easy_buffers::dtype::DType;
 use easy_buffers::buffers::seqlock_buffer::SeqlockBuffer;
 use easy_buffers::buffers::spmc_buffer::SpmcBuffer;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use easy_buffers::dtype::DType;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -42,7 +42,9 @@ fn bench_seqlock_1080p_multi_reader() {
                     assert!(
                         b0 == b_mid && b0 == b_end,
                         "Seqlock torn read! {} != {} != {}",
-                        b0, b_mid, b_end
+                        b0,
+                        b_mid,
+                        b_end
                     );
                     local_reads += 1;
                 }
@@ -71,11 +73,13 @@ fn bench_seqlock_1080p_multi_reader() {
 
     let reads = total_reads.load(Ordering::Relaxed);
     let write_us = write_elapsed.as_secs_f64() * 1_000_000.0 / FRAMES as f64;
-    let throughput_gb_s =
-        (FRAMES as f64 * DATA_BYTES as f64) / write_elapsed.as_secs_f64() / 1e9;
+    let throughput_gb_s = (FRAMES as f64 * DATA_BYTES as f64) / write_elapsed.as_secs_f64() / 1e9;
 
     println!("\n=== SEQLOCK (1080p RGB, 1W + {}R) ===", READERS);
-    println!("Yazma ortalaması : {:.1} µs/frame ({:.2} GB/s)", write_us, throughput_gb_s);
+    println!(
+        "Yazma ortalaması : {:.1} µs/frame ({:.2} GB/s)",
+        write_us, throughput_gb_s
+    );
     println!("Toplam okuma     : {} başarılı okuma", reads);
 
     writer.close();
@@ -86,9 +90,14 @@ fn bench_seqlock_1080p_multi_reader() {
 fn bench_spmc_1080p_multi_reader() {
     let name = "bench_spmc_1080p".to_string();
     let slot_count = READERS + 2; // 4 okuyucu + 1 en güncel + 1 boş slot
-    let mut writer =
-        SpmcBuffer::new(name.clone(), Some((W, H, C)), Some(DType::UInt8), slot_count, true)
-            .expect("SPMC writer açılamadı");
+    let mut writer = SpmcBuffer::new(
+        name.clone(),
+        Some((W, H, C)),
+        Some(DType::UInt8),
+        slot_count,
+        true,
+    )
+    .expect("SPMC writer açılamadı");
 
     // Okuyucular başlamadan ilk kareyi yaz
     let mut payload = vec![1u8; DATA_BYTES];
@@ -117,7 +126,9 @@ fn bench_spmc_1080p_multi_reader() {
                 assert!(
                     b0 == b_mid && b0 == b_end,
                     "SPMC veri bozulması! {} != {} != {}",
-                    b0, b_mid, b_end
+                    b0,
+                    b_mid,
+                    b_end
                 );
                 local_reads += 1;
             }
@@ -147,11 +158,16 @@ fn bench_spmc_1080p_multi_reader() {
 
     let reads = total_reads.load(Ordering::Relaxed);
     let write_us = write_elapsed.as_secs_f64() * 1_000_000.0 / FRAMES as f64;
-    let throughput_gb_s =
-        (FRAMES as f64 * DATA_BYTES as f64) / write_elapsed.as_secs_f64() / 1e9;
+    let throughput_gb_s = (FRAMES as f64 * DATA_BYTES as f64) / write_elapsed.as_secs_f64() / 1e9;
 
-    println!("\n=== SPMC ZERO-COPY (1080p RGB, 1W + {}R, {} Slot) ===", READERS, slot_count);
-    println!("Yazma ortalaması : {:.1} µs/frame ({:.2} GB/s)", write_us, throughput_gb_s);
+    println!(
+        "\n=== SPMC ZERO-COPY (1080p RGB, 1W + {}R, {} Slot) ===",
+        READERS, slot_count
+    );
+    println!(
+        "Yazma ortalaması : {:.1} µs/frame ({:.2} GB/s)",
+        write_us, throughput_gb_s
+    );
     println!("Toplam okuma     : {} zero-copy view", reads);
     println!("Drop edilen kare : {}", dropped);
 
