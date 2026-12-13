@@ -36,7 +36,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install maturin numpy pytest
       - name: Build & install wheel
-        run: maturin develop --release
+        run: |
+          maturin build --release --target x86_64-unknown-linux-gnu --out dist
+          pip install --force-reinstall dist/easy_buffers*.whl
       - name: Run Python tests
         run: pytest
       - name: Build release wheel
