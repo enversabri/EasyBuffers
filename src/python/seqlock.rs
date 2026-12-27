@@ -45,6 +45,28 @@ impl PySeqlockBuffer {
         Ok(())
     }
 
+    #[pyo3(signature = (out_array))]
+    fn try_read(&self, out_array: &Bound<'_, PyUntypedArray>) -> PyResult<bool> {
+        if !out_array.is_c_contiguous() {
+            return Err(PyValueError::new_err(
+                "Çıktı C-contiguous olmak zorundadır!",
+            ));
+        }
+        let array_ptr = out_array.as_array_ptr();
+        if unsafe { (*array_ptr).fields.flags & numpy::npyffi::NPY_ARRAY_WRITEABLE } == 0 {
+            return Err(PyValueError::new_err(
+                "Çıktı dizisi yazılabilir (writeable) olmak zorundadır!",
+            ));
+        }
+
+        let nbytes = out_array.len() * out_array.dtype().itemsize();
+        let dest_ptr = unsafe { (*array_ptr).fields.data as *mut u8 };
+        let out_slice = unsafe { std::slice::from_raw_parts_mut(dest_ptr, nbytes) };
+
+        let ok = self.inner.try_read(out_slice)?;
+        Ok(ok)
+    }
+
     #[pyo3(signature = (out_array, timeout_ms=1000.0))]
     fn read(
         &self,
@@ -57,9 +79,20 @@ impl PySeqlockBuffer {
                 "Çıktı C-contiguous olmak zorundadır!",
             ));
         }
+        if !timeout_ms.is_finite() || timeout_ms < 0.0 {
+            return Err(PyValueError::new_err(
+                "timeout_ms sonlu ve negatif olmayan bir değer olmalıdır!",
+            ));
+        }
+
+        let array_ptr = out_array.as_array_ptr();
+        if unsafe { (*array_ptr).fields.flags & numpy::npyffi::NPY_ARRAY_WRITEABLE } == 0 {
+            return Err(PyValueError::new_err(
+                "Çıktı dizisi yazılabilir (writeable) olmak zorundadır!",
+            ));
+        }
 
         let nbytes = out_array.len() * out_array.dtype().itemsize();
-        let array_ptr = out_array.as_array_ptr();
         let dest_ptr = unsafe { (*array_ptr).fields.data as *mut u8 };
         let out_slice = unsafe { std::slice::from_raw_parts_mut(dest_ptr, nbytes) };
         let timeout = Duration::from_secs_f64(timeout_ms / 1000.0);

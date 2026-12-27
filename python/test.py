@@ -22,3 +22,6 @@ with r_spmc.get_view() as view:
     arr = np.frombuffer(view, dtype=np.uint8).reshape((64, 64, 3))
     assert np.array_equal(src, arr)
     print(f"SPMC OK -> frame_id={view.frame_id}, gen={view.generation}")
+r_spmc.close()
+w_spmc.close()
+w_spmc.unlink()

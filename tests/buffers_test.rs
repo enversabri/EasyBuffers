@@ -118,7 +118,7 @@ fn bench_spmc_1080p_multi_reader() {
             let mut local_reads = 0u64;
 
             while r_flag.load(Ordering::Relaxed) {
-                let view = reader.get_view();
+                let view = reader.get_view().expect("SPMC view alınamadı");
                 let s = view.as_slice();
                 let b0 = s[0];
                 let b_mid = s[DATA_BYTES / 2];
@@ -172,4 +172,148 @@ fn bench_spmc_1080p_multi_reader() {
     println!("Drop edilen kare : {}", dropped);
 
     let _ = std::fs::remove_file(format!("/dev/shm/{}", name));
+}
+
+#[test]
+fn test_safety_and_recovery_fixes() {
+    use easy_buffers::error::BufferError;
+    use std::sync::atomic::Ordering;
+
+    // 1. SHM isim sanitasyonu
+    assert!(matches!(
+        SeqlockBuffer::new(
+            "../escape".to_string(),
+            Some((1, 1, 1)),
+            Some(DType::UInt8),
+            true
+        ),
+        Err(BufferError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        SpmcBuffer::new(
+            "a/b".to_string(),
+            Some((1, 1, 1)),
+            Some(DType::UInt8),
+            2,
+            true
+        ),
+        Err(BufferError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        SeqlockBuffer::new("".to_string(), Some((1, 1, 1)), Some(DType::UInt8), true),
+        Err(BufferError::InvalidArgument(_))
+    ));
+
+    // 2. Seqlock salt-okunur tüketici, dtype doğrulaması, try_read ve SIGKILL kurtarma
+    let seq_name = "test_seq_safety".to_string();
+    let mut seq_w = SeqlockBuffer::new(seq_name.clone(), Some((4, 4, 1)), Some(DType::UInt8), true)
+        .expect("seq writer");
+    let mut seq_r =
+        SeqlockBuffer::new(seq_name.clone(), Some((4, 4, 1)), Some(DType::UInt8), false)
+            .expect("seq reader");
+
+    // Yanlış dtype -> InvalidArgument
+    assert!(matches!(
+        SeqlockBuffer::new(
+            seq_name.clone(),
+            Some((4, 4, 1)),
+            Some(DType::Float32),
+            false
+        ),
+        Err(BufferError::InvalidArgument(_))
+    ));
+
+    // Okuyucu yazmaya çalışırsa ReadOnly
+    let data = vec![42u8; 16];
+    assert_eq!(seq_r.write(&data), Err(BufferError::ReadOnly));
+
+    seq_w.write(&data).unwrap();
+    let mut out = vec![0u8; 16];
+    assert!(seq_r.try_read(&mut out).unwrap());
+    assert_eq!(out, data);
+
+    // Ölü yazıcı simülasyonu (tek sequence + var olmayan PID)
+    {
+        let h = seq_w.header().unwrap();
+        h.writer_pid.store(999_999, Ordering::Release);
+        h.sequence.fetch_add(1, Ordering::AcqRel);
+    }
+    assert!(matches!(
+        seq_r.try_read(&mut out),
+        Err(BufferError::WriterDead(_))
+    ));
+    assert!(matches!(
+        seq_r.read(&mut out, Duration::from_millis(20)),
+        Err(BufferError::WriterDead(_))
+    ));
+    // Yeni yazım ölü kilidi kurtarmalı
+    seq_w.write(&data).unwrap();
+    assert!(seq_r.try_read(&mut out).unwrap());
+    seq_r.close();
+    seq_w.close();
+    let _ = seq_w.unlink();
+
+    // 3. SPMC ilk okuma (generation == 0), shape/dtype doğrulaması, close()
+    let spmc_name = "test_spmc_safety".to_string();
+    let mut spmc_w = SpmcBuffer::new(
+        spmc_name.clone(),
+        Some((4, 4, 1)),
+        Some(DType::UInt8),
+        3,
+        true,
+    )
+    .expect("spmc writer");
+    let mut spmc_r = SpmcBuffer::new(
+        spmc_name.clone(),
+        Some((4, 4, 1)),
+        Some(DType::UInt8),
+        3,
+        false,
+    )
+    .expect("spmc reader");
+
+    assert!(matches!(
+        SpmcBuffer::new(
+            spmc_name.clone(),
+            Some((2, 2, 1)),
+            Some(DType::UInt8),
+            3,
+            false
+        ),
+        Err(BufferError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        SpmcBuffer::new(
+            spmc_name.clone(),
+            Some((4, 4, 1)),
+            Some(DType::Float32),
+            3,
+            false
+        ),
+        Err(BufferError::InvalidArgument(_))
+    ));
+
+    // İlk write() öncesi try_get_view None, get_view hata dönmeli
+    assert!(
+        spmc_r
+            .try_get_view(Duration::from_millis(5))
+            .unwrap()
+            .is_none()
+    );
+    assert!(spmc_r.get_view().is_err());
+
+    assert!(spmc_w.write(&data).unwrap());
+    {
+        let view = spmc_r
+            .try_get_view(Duration::from_millis(5))
+            .unwrap()
+            .expect("view");
+        assert_eq!(view.as_slice(), data.as_slice());
+        assert!(view.timestamp > 0.0);
+    }
+
+    spmc_r.close();
+    assert!(matches!(spmc_r.get_view(), Err(BufferError::Closed)));
+    spmc_w.close();
+    let _ = spmc_w.unlink();
 }

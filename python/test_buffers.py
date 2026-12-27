@@ -39,7 +39,28 @@ def test_seqlock_errors_and_roundtrip():
 
     src = np.full((16, 16, 3), 123, dtype=np.uint8)
     out = np.zeros((16, 16, 3), dtype=np.uint8)
+    # Salt-okunur okuyucu yazamamalı
+    with pytest.raises(PermissionError):
+        r.write(src)
+
+    # Salt-okunur hedef NumPy dizisi -> ValueError
+    ro_out = np.zeros((16, 16, 3), dtype=np.uint8)
+    ro_out.setflags(write=False)
+    with pytest.raises(ValueError):
+        r.try_read(ro_out)
+    with pytest.raises(ValueError):
+        r.read(ro_out, timeout_ms=10.0)
+
+    # Geçersiz timeout_ms -> ValueError
+    with pytest.raises(ValueError):
+        r.read(out, timeout_ms=-1.0)
+    with pytest.raises(ValueError):
+        r.read(out, timeout_ms=float("inf"))
+
     w.write(src)
+    assert r.try_read(out)
+    assert np.array_equal(src, out)
+    out.fill(0)
     assert r.read(out, timeout_ms=100.0)
     assert np.array_equal(src, out)
     assert w.is_alive(2.0)
@@ -71,6 +92,9 @@ def test_spmc_guard_release_and_slot_reuse():
     f2 = np.full((8, 8, 1), 20, dtype=np.uint8)
     f3 = np.full((8, 8, 1), 30, dtype=np.uint8)
 
+    # İlk write() yapılmadan try_get_view None dönmeli
+    assert r.try_get_view(timeout_ms=5.0) is None
+
     assert w.write(f1)
     with r.get_view() as v1:
         arr1 = np.frombuffer(v1, dtype=np.uint8).reshape((8, 8, 1))
@@ -81,7 +105,11 @@ def test_spmc_guard_release_and_slot_reuse():
         # Artık boş slot kalmadığı için f3 drop edilmeli (False)
         assert not w.write(f3)
 
-    # 'with' bloğu bittiğinde kilit kalkmalı ve yeni yazma başarılı olmalı
+    # arr1 hala yaşadığı için slot serbest bırakılmamalı!
+    assert not w.write(f3)
+    del arr1
+
+    # Buffer referansı silindikten sonra kilit kalkmalı ve yeni yazma başarılı olmalı
     time.sleep(0.001)
     assert w.write(f3)
 
@@ -89,4 +117,6 @@ def test_spmc_guard_release_and_slot_reuse():
         arr3 = np.frombuffer(v3, dtype=np.uint8).reshape((8, 8, 1))
         assert np.array_equal(arr3, f3)
 
+    r.close()
+    w.close()
     w.unlink()

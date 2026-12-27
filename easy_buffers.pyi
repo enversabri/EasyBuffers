@@ -18,7 +18,7 @@ class SpmcViewGuard:
 
     @property
     def timestamp(self) -> float:
-        """Verinin yazıldığı anki UNIX zaman damgası."""
+        """Verinin yazıldığı anki CLOCK_MONOTONIC zaman damgası (saniye)."""
         ...
 
     @property
@@ -69,12 +69,24 @@ class SpmcBuffer:
         """
         ...
 
+    def try_get_view(self, timeout_ms: float = 0.0) -> Optional[SpmcViewGuard]:
+        """
+        Belirtilen süre içinde güncel tamponun kilitli görünümünü döndürür.
+        Henüz veri yazılmadıysa veya timeout dolarsa None döner.
+        """
+        ...
+
     def get_view(self) -> SpmcViewGuard:
         """
         Tamamen kopyalamasız (zero-copy) işlem yapmak için güncel tamponun kilitli görünümünü döndürür.
+        Henüz veri yazılmadıysa veya yazıcı çökmüşse/timeout dolarsa hata fırlatır.
         """
         ...
-        
+
+    def close(self) -> None:
+        """Bellek eşlemesini (mmap) kapatır ve kaynakları serbest bırakır."""
+        ...
+
     def unlink(self) -> None:
         """Bağlı olan /dev/shm altındaki paylaşımlı bellek dosyasını sistemden siler."""
         ...
@@ -145,6 +157,13 @@ class SeqlockBuffer:
 
     def unlink(self) -> None:
         """Bağlı olan /dev/shm altındaki paylaşımlı bellek dosyasını sistemden siler."""
+        ...
+
+    def try_read(self, out_array: np.ndarray) -> bool:
+        """
+        Uyumasız, non-blocking ve saat maliyetsiz tek seferlik okuma denemesi yapar.
+        Yazım sürüyorsa veya okuma sırasında değişirse False döner.
+        """
         ...
 
     def read(self, out_array: np.ndarray, timeout_ms: float = 1000.0) -> bool:

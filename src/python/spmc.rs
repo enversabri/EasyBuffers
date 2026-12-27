@@ -1,6 +1,7 @@
 use numpy::{PyArrayDescrMethods, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
+use std::time::Duration;
 
 use crate::buffers::spmc_buffer::{SpmcBuffer, SpmcViewGuard};
 use crate::dtype::DType;
@@ -8,6 +9,8 @@ use crate::dtype::DType;
 #[pyclass(name = "SpmcViewGuard", unsendable)]
 pub struct PySpmcViewGuard {
     inner: SpmcViewGuard,
+    active_exports: usize,
+    exit_requested: bool,
 }
 
 #[pymethods]
@@ -41,12 +44,17 @@ impl PySpmcViewGuard {
             return Err(PyRuntimeError::new_err("View is null"));
         }
 
-        let guard = slf.borrow();
+        let mut guard = slf.borrow_mut();
         if guard.inner.is_released() {
             return Err(PyRuntimeError::new_err("SpmcViewGuard serbest bırakılmış!"));
         }
+        if guard.exit_requested && guard.active_exports == 0 {
+            return Err(PyRuntimeError::new_err(
+                "SpmcViewGuard context dışına çıkmış!",
+            ));
+        }
 
-        unsafe {
+        let rc = unsafe {
             pyo3::ffi::PyBuffer_FillInfo(
                 view,
                 slf.as_ptr() as *mut pyo3::ffi::PyObject,
@@ -54,12 +62,24 @@ impl PySpmcViewGuard {
                 guard.inner.data_bytes as isize,
                 1,
                 flags,
-            );
+            )
+        };
+        if rc != 0 {
+            return Err(PyErr::fetch(slf.py()));
         }
+        guard.active_exports += 1;
         Ok(())
     }
 
-    unsafe fn __releasebuffer__(_slf: &Bound<'_, Self>, _view: *mut pyo3::ffi::Py_buffer) {}
+    unsafe fn __releasebuffer__(slf: &Bound<'_, Self>, _view: *mut pyo3::ffi::Py_buffer) {
+        let mut guard = slf.borrow_mut();
+        if guard.active_exports > 0 {
+            guard.active_exports -= 1;
+        }
+        if guard.exit_requested && guard.active_exports == 0 {
+            guard.inner.release();
+        }
+    }
 
     fn __enter__(slf: Bound<'_, Self>) -> Bound<'_, Self> {
         slf
@@ -72,7 +92,11 @@ impl PySpmcViewGuard {
         _exc_val: Option<&Bound<'_, PyAny>>,
         _tb: Option<&Bound<'_, PyAny>>,
     ) -> bool {
-        self.inner.release();
+        self.exit_requested = true;
+        // Delay releasing the slot if any NumPy/memoryview buffer export is still alive.
+        if self.active_exports == 0 {
+            self.inner.release();
+        }
         false
     }
 }
@@ -119,9 +143,29 @@ impl PySpmcBuffer {
         Ok(ok)
     }
 
-    fn get_view(&self, py: Python<'_>) -> PySpmcViewGuard {
-        let inner = py.detach(|| self.inner.get_view());
-        PySpmcViewGuard { inner }
+    #[pyo3(signature = (timeout_ms=0.0))]
+    fn try_get_view(&self, py: Python<'_>, timeout_ms: f64) -> PyResult<Option<PySpmcViewGuard>> {
+        if !timeout_ms.is_finite() || timeout_ms < 0.0 {
+            return Err(PyValueError::new_err(
+                "timeout_ms sonlu ve negatif olmayan bir değer olmalıdır!",
+            ));
+        }
+        let timeout = Duration::from_secs_f64(timeout_ms / 1000.0);
+        let inner = py.detach(|| self.inner.try_get_view(timeout))?;
+        Ok(inner.map(|guard| PySpmcViewGuard {
+            inner: guard,
+            active_exports: 0,
+            exit_requested: false,
+        }))
+    }
+
+    fn get_view(&self, py: Python<'_>) -> PyResult<PySpmcViewGuard> {
+        let inner = py.detach(|| self.inner.get_view())?;
+        Ok(PySpmcViewGuard {
+            inner,
+            active_exports: 0,
+            exit_requested: false,
+        })
     }
 
     #[getter]
@@ -132,6 +176,10 @@ impl PySpmcBuffer {
     #[getter]
     fn bytes(&self) -> usize {
         self.inner.data_bytes()
+    }
+
+    fn close(&mut self) {
+        self.inner.close();
     }
 
     fn unlink(&self) -> PyResult<()> {

@@ -5,16 +5,22 @@ pub enum BufferError {
     NotFound(String),
     InvalidArgument(String),
     Closed,
+    ReadOnly,
+    WriterDead(String),
     Io(String),
 }
 
 impl fmt::Display for BufferError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound(msg) | Self::InvalidArgument(msg) | Self::Io(msg) => {
+            Self::NotFound(msg)
+            | Self::InvalidArgument(msg)
+            | Self::WriterDead(msg)
+            | Self::Io(msg) => {
                 write!(f, "{msg}")
             }
             Self::Closed => write!(f, "Buffer kapatılmış!"),
+            Self::ReadOnly => write!(f, "Salt-okunur (read-only) buffer'a yazılamaz!"),
         }
     }
 }
@@ -37,6 +43,10 @@ impl From<BufferError> for pyo3::PyErr {
             BufferError::NotFound(msg) => pyo3::exceptions::PyFileNotFoundError::new_err(msg),
             BufferError::InvalidArgument(msg) => pyo3::exceptions::PyValueError::new_err(msg),
             BufferError::Closed => pyo3::exceptions::PyRuntimeError::new_err("Buffer kapatılmış!"),
+            BufferError::ReadOnly => {
+                pyo3::exceptions::PyPermissionError::new_err("Salt-okunur buffer'a yazılamaz!")
+            }
+            BufferError::WriterDead(msg) => pyo3::exceptions::PyRuntimeError::new_err(msg),
             BufferError::Io(msg) => pyo3::exceptions::PyRuntimeError::new_err(msg),
         }
     }
